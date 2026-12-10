@@ -36,34 +36,34 @@ func New(size int) *Conveyer {
 }
 
 func (c *Conveyer) RegisterDecorator(
-	fn func(context.Context, chan string, chan string) error,
+	handler func(context.Context, chan string, chan string) error,
 	input, output string,
 ) {
 	inputChan, outputChan := c.channel(input), c.channel(output)
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, inputChan, outputChan)
+		return handler(ctx, inputChan, outputChan)
 	})
 }
 
 func (c *Conveyer) RegisterMultiplexer(
-	fn func(context.Context, []chan string, chan string) error,
+	handler func(context.Context, []chan string, chan string) error,
 	inputs []string,
 	output string,
 ) {
 	inputChans, outputChan := c.namedChannels(inputs), c.channel(output)
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, inputChans, outputChan)
+		return handler(ctx, inputChans, outputChan)
 	})
 }
 
 func (c *Conveyer) RegisterSeparator(
-	fn func(context.Context, chan string, []chan string) error,
+	handler func(context.Context, chan string, []chan string) error,
 	input string,
 	outputs []string,
 ) {
 	inputChan, outputChans := c.channel(input), c.namedChannels(outputs)
 	c.handlers = append(c.handlers, func(ctx context.Context) error {
-		return fn(ctx, inputChan, outputChans)
+		return handler(ctx, inputChan, outputChans)
 	})
 }
 
@@ -107,15 +107,6 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	return firstError
 }
 
-func (c *Conveyer) closeChannels() {
-	c.sendMu.Lock()
-	defer c.sendMu.Unlock()
-
-	for _, channel := range c.channels {
-		close(channel)
-	}
-}
-
 func (c *Conveyer) Send(input, data string) error {
 	channel, ok := c.channels[input]
 	if !ok {
@@ -140,8 +131,8 @@ func (c *Conveyer) Send(input, data string) error {
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
-	channel, ok := c.channels[output]
-	if !ok {
+	channel, exists := c.channels[output]
+	if !exists {
 		return "", errChannelNotFound
 	}
 
@@ -151,6 +142,15 @@ func (c *Conveyer) Recv(output string) (string, error) {
 	}
 
 	return data, nil
+}
+
+func (c *Conveyer) closeChannels() {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+
+	for _, channel := range c.channels {
+		close(channel)
+	}
 }
 
 func (c *Conveyer) channel(name string) chan string {
