@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -9,6 +10,10 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/StKondrat/task-6/internal/db"
 )
+
+const nameColumn = "name"
+
+var errDatabaseFailure = errors.New("database failure")
 
 func TestDBServiceNames(t *testing.T) {
 	t.Parallel()
@@ -24,6 +29,8 @@ func TestDBServiceNames(t *testing.T) {
 
 	for _, method := range methods {
 		t.Run(method.name, func(t *testing.T) {
+			t.Parallel()
+
 			testNames(t, method.query, method.call)
 		})
 	}
@@ -31,8 +38,6 @@ func TestDBServiceNames(t *testing.T) {
 
 func testNames(t *testing.T, query string, call func(db.DBService) ([]string, error)) {
 	t.Helper()
-
-	failure := errors.New("database failure")
 
 	cases := []struct {
 		name    string
@@ -44,55 +49,43 @@ func testNames(t *testing.T, query string, call func(db.DBService) ([]string, er
 		{
 			name: "returns names",
 			setup: func(expect *sqlmock.ExpectedQuery) {
-				expect.WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("Anna").AddRow("Ivan"))
+				expect.WillReturnRows(sqlmock.NewRows([]string{nameColumn}).AddRow("Anna").AddRow("Ivan"))
 			},
 			want: []string{"Anna", "Ivan"},
 		},
 		{
 			name: "query fails",
 			setup: func(expect *sqlmock.ExpectedQuery) {
-				expect.WillReturnError(failure)
+				expect.WillReturnError(errDatabaseFailure)
 			},
-			wantErr: failure,
+			wantErr: errDatabaseFailure,
 			message: "db query:",
 		},
 		{
 			name: "scanning fails",
 			setup: func(expect *sqlmock.ExpectedQuery) {
-				expect.WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow(nil))
+				expect.WillReturnRows(sqlmock.NewRows([]string{nameColumn}).AddRow(nil))
 			},
 			message: "rows scanning:",
 		},
 		{
 			name: "iteration fails",
 			setup: func(expect *sqlmock.ExpectedQuery) {
-				expect.WillReturnRows(sqlmock.NewRows([]string{"name"}).AddRow("Anna").RowError(0, failure))
+				expect.WillReturnRows(sqlmock.NewRows([]string{nameColumn}).AddRow("Anna").RowError(0, errDatabaseFailure))
 			},
-			wantErr: failure,
+			wantErr: errDatabaseFailure,
 			message: "rows error:",
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
-			if err != nil {
-				t.Fatal(err)
-			}
+			t.Parallel()
 
-			t.Cleanup(func() {
-				mock.ExpectClose()
+			conn, expect := mockQuery(t, query)
 
-				if err := conn.Close(); err != nil {
-					t.Error(err)
-				}
+			tc.setup(expect)
 
-				if err := mock.ExpectationsWereMet(); err != nil {
-					t.Error(err)
-				}
-			})
-
-			tc.setup(mock.ExpectQuery(query))
 			got, err := call(db.New(conn))
 
 			if tc.message == "" {
@@ -112,4 +105,29 @@ func testNames(t *testing.T, query string, call func(db.DBService) ([]string, er
 			}
 		})
 	}
+}
+
+func mockQuery(t *testing.T, query string) (*sql.DB, *sqlmock.ExpectedQuery) {
+	t.Helper()
+
+	conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		mock.ExpectClose()
+
+		err := conn.Close()
+		if err != nil {
+			t.Error(err)
+		}
+
+		err = mock.ExpectationsWereMet()
+		if err != nil {
+			t.Error(err)
+		}
+	})
+
+	return conn, mock.ExpectQuery(query)
 }

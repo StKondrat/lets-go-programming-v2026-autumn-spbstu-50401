@@ -10,6 +10,8 @@ import (
 	"github.com/mdlayher/wifi"
 )
 
+var errInterfacesUnavailable = errors.New("interfaces unavailable")
+
 type mockWiFi struct {
 	interfaces []*wifi.Interface
 	err        error
@@ -56,16 +58,15 @@ func TestGetNames(t *testing.T) {
 func TestWiFiServiceInterfaceError(t *testing.T) {
 	t.Parallel()
 
-	failure := errors.New("interfaces unavailable")
-	client := service.New(mockWiFi{interfaces: nil, err: failure})
+	client := service.New(mockWiFi{interfaces: nil, err: errInterfacesUnavailable})
 
 	addrs, err := client.GetAddresses()
-	if addrs != nil || !errors.Is(err, failure) {
-		t.Errorf("GetAddresses() = (%v, %v), want (nil, wrapped %v)", addrs, err, failure)
+	if addrs != nil || !errors.Is(err, errInterfacesUnavailable) {
+		t.Errorf("GetAddresses() = (%v, %v), want (nil, wrapped %v)", addrs, err, errInterfacesUnavailable)
 	}
 
 	names, err := client.GetNames()
-	if names != nil || !errors.Is(err, failure) {
-		t.Errorf("GetNames() = (%v, %v), want (nil, wrapped %v)", names, err, failure)
+	if names != nil || !errors.Is(err, errInterfacesUnavailable) {
+		t.Errorf("GetNames() = (%v, %v), want (nil, wrapped %v)", names, err, errInterfacesUnavailable)
 	}
 }
